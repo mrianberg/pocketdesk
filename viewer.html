@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PocketDesk — remote screen</title>
+<style>
+  :root{
+    --bg:#0b121c; --bg-2:#0e1726; --panel:#121d30; --panel-2:#16233a;
+    --line:#243449; --line-soft:#1b2940;
+    --ink:#d8e4f2; --muted:#7589a0; --faint:#46596f;
+    --signal:#2fe6c8; --signal-deep:#148a7c; --signal-glow:rgba(47,230,200,.16);
+    --warn:#f5b73d; --alert:#ff6a6a;
+    --mono:ui-monospace,"SF Mono","Cascadia Code","JetBrains Mono",Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --r:12px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:
+      radial-gradient(1100px 600px at 82% -8%, #13233a 0%, transparent 60%),
+      radial-gradient(900px 500px at -5% 108%, #122034 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink); font-family:var(--sans); overflow:hidden;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font-family:inherit}
+  .mono{font-family:var(--mono)}
+
+  /* ---------- shell ---------- */
+  .shell{display:flex; flex-direction:column; height:100%}
+  .topbar{
+    display:flex; align-items:center; gap:18px; padding:13px 18px;
+    border-bottom:1px solid var(--line-soft); background:rgba(10,17,27,.72);
+    backdrop-filter:blur(8px); z-index:20; flex:0 0 auto;
+  }
+  .brand{display:flex; align-items:center; gap:11px; user-select:none}
+  .glyph{width:26px;height:26px;position:relative;flex:0 0 auto}
+  .glyph i{position:absolute;border-radius:3px}
+  .glyph .scr{inset:0;border:1.8px solid var(--signal);opacity:.9}
+  .glyph .dot{width:6px;height:6px;left:10px;top:10px;background:var(--signal);
+    box-shadow:0 0 10px var(--signal);border-radius:50%}
+  .wordmark{font-weight:650;letter-spacing:.14em;font-size:14px}
+  .wordmark b{color:var(--signal);font-weight:650}
+  .wordmark span{color:var(--faint);font-weight:500}
+
+  .session{display:flex;align-items:center;gap:10px;margin-left:4px}
+  .pill{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);
+    font-size:12px;color:var(--muted);padding:6px 12px;border:1px solid var(--line);
+    border-radius:999px;background:var(--panel)}
+  .pill .led{width:8px;height:8px;border-radius:50%;background:var(--faint);
+    transition:background .3s, box-shadow .3s}
+  body.st-live  .pill .led{background:var(--signal);box-shadow:0 0 0 0 var(--signal-glow);animation:beat 2.2s infinite}
+  body.st-wait  .pill .led{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+  body.st-error .pill .led{background:var(--alert);box-shadow:0 0 8px var(--alert)}
+  @keyframes beat{0%{box-shadow:0 0 0 0 var(--signal-glow)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+
+  .spacer{flex:1}
+  .dock{display:flex;align-items:center;gap:6px}
+  .tbtn{
+    display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;
+    background:var(--panel);color:var(--ink);border:1px solid var(--line);
+    border-radius:9px;font-size:13px;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+  .tbtn:hover{border-color:#324663;background:var(--panel-2)}
+  .tbtn:disabled{opacity:.4;cursor:not-allowed}
+  .tbtn.live{border-color:var(--signal-deep);color:var(--signal)}
+  .tbtn.danger:hover{border-color:var(--alert);color:var(--alert)}
+  .tbtn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7}
+  .tbtn.on{background:rgba(47,230,200,.1);border-color:var(--signal-deep);color:var(--signal)}
+  .tlabel{color:var(--muted);font-size:12px;font-family:var(--mono);padding:0 4px}
+
+  /* ---------- stage ---------- */
+  .stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  #screen{display:none;width:100%;height:100%;outline:none;cursor:crosshair;touch-action:none}
+  body.st-live #screen{display:block}
+  body.st-live.view-only #screen{cursor:not-allowed}
+
+  .hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);
+    font-family:var(--mono);font-size:11.5px;color:var(--muted);
+    background:rgba(10,17,27,.8);border:1px solid var(--line);border-radius:999px;
+    padding:6px 14px;display:none;align-items:center;gap:8px;pointer-events:none;
+    transition:opacity .4s}
+  body.st-live .hint{display:inline-flex}
+  .hint b{color:var(--signal);font-weight:600}
+
+  /* ---------- connect card ---------- */
+  .connect{width:min(430px,92vw);display:none}
+  body.st-off .connect, body.st-wait .connect, body.st-error .connect{display:block}
+  .card{background:linear-gradient(180deg,var(--panel) 0%,var(--bg-2) 100%);
+    border:1px solid var(--line);border-radius:18px;padding:30px 30px 26px;
+    box-shadow:0 30px 70px -30px #000, inset 0 1px 0 #ffffff08}
+  .card h1{margin:0 0 3px;font-size:20px;font-weight:600;letter-spacing:-.01em}
+  .card p.sub{margin:0 0 22px;color:var(--muted);font-size:13.5px;line-height:1.5}
+
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin:0 0 6px}
+  .row{display:flex;gap:10px}
+  .row .field{flex:1}
+  .inp{width:100%;height:44px;background:var(--bg);border:1px solid var(--line);
+    border-radius:10px;color:var(--ink);padding:0 13px;font-size:15px;
+    font-family:var(--mono);letter-spacing:.02em;transition:border-color .15s,box-shadow .15s}
+  .inp:focus{outline:none;border-color:var(--signal-deep);box-shadow:0 0 0 3px var(--signal-glow)}
+  .inp::placeholder{color:var(--faint)}
+
+  .go{width:100%;height:46px;margin-top:6px;border:0;border-radius:10px;cursor:pointer;
+    background:linear-gradient(180deg,#34f0d2,#17b89f);color:#042720;font-weight:650;
+    font-size:14.5px;letter-spacing:.02em;display:flex;align-items:center;justify-content:center;gap:9px;
+    transition:filter .15s,transform .05s}
+  .go:hover{filter:brightness(1.07)}
+  .go:active{transform:translateY(1px)}
+  .go:disabled{filter:grayscale(.5) brightness(.8);cursor:wait}
+  .go svg{width:17px;height:17px;stroke:#042720;fill:none;stroke-width:2}
+
+  .note{margin-top:16px;font-size:12px;color:var(--faint);line-height:1.55;
+    display:flex;gap:9px;align-items:flex-start}
+  .note svg{width:14px;height:14px;flex:0 0 auto;margin-top:1px;stroke:var(--signal-deep);fill:none;stroke-width:1.6}
+  .msg{min-height:18px;margin-top:12px;font-family:var(--mono);font-size:12.5px;
+    color:var(--alert);transition:color .2s}
+  body.st-wait .msg{color:var(--warn)}
+
+  .telemetry{display:flex;gap:18px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line-soft)}
+  .telemetry .t{flex:1}
+  .telemetry .k{font-size:10.5px;color:var(--faint);margin-bottom:3px}
+  .telemetry .v{font-family:var(--mono);font-size:14px;color:var(--ink)}
+  body.st-off .topbar .dock-live{display:none}
+
+  /* floating telemetry while live */
+  .readout{position:absolute;top:14px;right:14px;display:none;gap:14px;
+    background:rgba(10,17,27,.78);border:1px solid var(--line);border-radius:11px;
+    padding:9px 14px;backdrop-filter:blur(6px)}
+  body.st-live .readout{display:flex}
+  .readout .t .k{font-size:9.5px;color:var(--faint)}
+  .readout .t .v{font-family:var(--mono);font-size:13px;color:var(--signal)}
+  .readout .t .v.plain{color:var(--ink)}
+
+  @media (max-width:640px){
+    .tlabel,.dock .wide{display:none}
+    .readout{top:auto;bottom:14px;right:14px}
+  }
+</style>
+</head>
+<body class="st-off">
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="glyph"><i class="scr"></i><i class="dot"></i></div>
+        <div class="wordmark"><b>POCKET</b><span>DESK</span></div>
+      </div>
+      <div class="session">
+        <span class="pill"><span class="led"></span><span id="statusText">Not connected</span></span>
+        <span class="pill mono dock-live" id="remoteRes" style="display:none">—</span>
+      </div>
+      <div class="spacer"></div>
+      <div class="dock">
+        <button class="tbtn on dock-live" id="btnKeys" title="Capture keyboard to this window" style="display:none">
+          <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h0M10 10h0M14 10h0M18 10h0M8 14h8"/></svg>
+          <span class="wide">Keyboard</span>
+        </button>
+        <button class="tbtn dock-live" id="btnCad" title="Send Ctrl+Alt+Del" style="display:none">
+          <span class="wide">Ctrl+Alt+Del</span><span class="mono" style="display:none">⌃⌥⌦</span>
+        </button>
+        <button class="tbtn dock-live" id="btnFull" title="Fullscreen" style="display:none">
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          <span class="wide">Fullscreen</span>
+        </button>
+        <button class="tbtn danger dock-live" id="btnStop" style="display:none">Disconnect</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <!-- live screen -->
+      <canvas id="screen" tabindex="0"></canvas>
+      <div class="hint"><span>Your clicks and keys drive the remote machine.</span></div>
+      <div class="readout">
+        <div class="t"><div class="k">rate</div><div class="v" id="roFps">0 fps</div></div>
+        <div class="t"><div class="k">data</div><div class="v plain" id="roKbps">0 KB/s</div></div>
+      </div>
+
+      <!-- connect card -->
+      <div class="connect">
+        <form class="card" id="form" autocomplete="off">
+          <h1>Connect to a screen</h1>
+          <p class="sub">Enter the address, port and access code shown by the host program on the computer you want to control.</p>
+
+          <div class="row">
+            <div class="field" style="flex:2">
+              <label for="host">Host address</label>
+              <input class="inp" id="host" placeholder="192.168.1.24" inputmode="decimal" required>
+            </div>
+            <div class="field" style="flex:1">
+              <label for="port">Port</label>
+              <input class="inp" id="port" value="8787" inputmode="numeric" required>
+            </div>
+          </div>
+          <div class="field">
+            <label for="code">Access code</label>
+            <input class="inp" id="code" placeholder="6-digit code" required>
+          </div>
+
+          <button class="go" id="goBtn" type="submit">
+            <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            <span id="goLabel">Connect securely</span>
+          </button>
+
+          <div class="msg" id="msg"></div>
+
+          <div class="note">
+            <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9.5 12l1.8 1.8L15 10"/></svg>
+            <span>The screen and your keystrokes are end-to-end encrypted with a key made from the access code. A wrong code can't decrypt anything.</span>
+          </div>
+
+          <div class="telemetry">
+            <div class="t"><div class="k">Encryption</div><div class="v" id="cryptoState">AES-256-GCM</div></div>
+            <div class="t"><div class="k">Transport</div><div class="v">WebSocket</div></div>
+          </div>
+        </form>
+      </div>
+    </main>
+  </div>
+
+<script>
+"use strict";
+(function(){
+  const $ = id => document.getElementById(id);
+  const body = document.body;
+  const enc = new TextEncoder(), dec = new TextDecoder();
+
+  // ---- state machine on <body> class: st-off / st-wait / st-live / st-error
+  function setState(s, text){
+    body.classList.remove("st-off","st-wait","st-live","st-error");
+    body.classList.add("st-"+s);
+    if(text) $("statusText").textContent = text;
+    const live = s==="live";
+    document.querySelectorAll(".dock-live").forEach(e=>e.style.display = live? "" : "none");
+    $("remoteRes").style.display = live? "" : "none";
+  }
+
+  // ---- secure context / WebCrypto check -------------------------------------
+  if(!(window.crypto && window.crypto.subtle)){
+    setState("error","Unavailable");
+    $("cryptoState").textContent = "unavailable";
+    $("msg").textContent = "This browser blocked WebCrypto. Open this file directly (double-click it) rather than through a web server without HTTPS.";
+    $("goBtn").disabled = true;
+  }
+
+  // ---- crypto ---------------------------------------------------------------
+  const T_JSON = 0x4A, T_FRAME = 0x46, NONCE = 12;
+  let aesKey = null;
+
+  function hexToBytes(h){
+    const a = new Uint8Array(h.length/2);
+    for(let i=0;i<a.length;i++) a[i]=parseInt(h.substr(i*2,2),16);
+    return a;
+  }
+  async function deriveKey(code, saltHex, iters){
+    const base = await crypto.subtle.importKey("raw", enc.encode(code), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      {name:"PBKDF2", salt:hexToBytes(saltHex), iterations:iters, hash:"SHA-256"},
+      base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+  }
+  async function seal(typeByte, payloadBytes){
+    const iv = crypto.getRandomValues(new Uint8Array(NONCE));
+    const plain = new Uint8Array(1+payloadBytes.length);
+    plain[0]=typeByte; plain.set(payloadBytes,1);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv}, aesKey, plain));
+    const out = new Uint8Array(NONCE+ct.length);
+    out.set(iv,0); out.set(ct,NONCE);
+    return out.buffer;
+  }
+  async function open(buf){
+    const data = new Uint8Array(buf);
+    if(data.length < NONCE+16) return null;
+    const iv = data.slice(0,NONCE), ct = data.slice(NONCE);
+    try{
+      const plain = new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM",iv}, aesKey, ct));
+      return {type:plain[0], body:plain.slice(1)};
+    }catch(e){ return null; }
+  }
+  const sealJSON = obj => seal(T_JSON, enc.encode(JSON.stringify(obj)));
+
+  // ---- connection -----------------------------------------------------------
+  let ws=null, ready=false, viewOnly=false;
+  let screenGeo=null;
+
+  async function connect(host, port, code){
+    setState("wait","Connecting…");
+    $("msg").textContent=""; $("goBtn").disabled=true; $("goLabel").textContent="Connecting…";
+    let socket;
+    try{
+      socket = new WebSocket("ws://"+host+":"+port);
+    }catch(e){
+      fail("Couldn't open a connection. Check the address and port."); return;
+    }
+    socket.binaryType = "arraybuffer";
+    ws = socket;
+    let handshakeDone = false;
+
+    const giveUp = setTimeout(()=>{ if(!handshakeDone){ try{socket.close();}catch(e){} fail("No response from the host. Is the host program running and reachable on this network?"); } }, 12000);
+
+    socket.onopen = ()=> setState("wait","Authenticating…");
+
+    socket.onmessage = async (ev)=>{
+      if(typeof ev.data === "string"){
+        // plaintext hello (salt) or an error
+        let m; try{ m=JSON.parse(ev.data);}catch(e){ return; }
+        if(m.error==="auth_failed"){ clearTimeout(giveUp); fail("Access code rejected."); return; }
+        if(m.app==="pocketdesk"){
+          try{
+            aesKey = await deriveKey(code, m.salt, m.iters||200000);
+            await socket.send(await sealJSON({t:"auth", ts: Date.now()/1000}));
+          }catch(e){ clearTimeout(giveUp); fail("Couldn't set up encryption."); }
+        }
+        return;
+      }
+      // encrypted frames / control
+      const msg = await open(ev.data);
+      if(!msg){ return; } // undecryptable -> ignore
+      if(msg.type===T_JSON){
+        let m; try{ m=JSON.parse(dec.decode(msg.body)); }catch(e){ return; }
+        if(m.t==="ready"){
+          handshakeDone = true; ready = true; clearTimeout(giveUp);
+          screenGeo = m.screen || null;
+          onLive();
+        }
+      }else if(msg.type===T_FRAME){
+        drawFrame(msg.body);
+      }
+    };
+
+    socket.onerror = ()=>{ /* surfaced via onclose */ };
+    socket.onclose = (ev)=>{
+      clearTimeout(giveUp);
+      if(body.classList.contains("st-live")){
+        teardown(); setState("error","Disconnected");
+        $("msg").textContent = "Connection closed.";
+      }else if(!handshakeDone){
+        if(ev.code===4001) fail("Access code rejected.");
+        else fail("Connection closed before the session started.");
+      }
+    };
+  }
+
+  function fail(text){
+    setState("error","Not connected");
+    $("msg").textContent = text;
+    $("goBtn").disabled=false; $("goLabel").textContent="Connect securely";
+    ready=false; ws=null;
+  }
+
+  function onLive(){
+    setState("live","Live");
+    $("goBtn").disabled=false; $("goLabel").textContent="Connect securely";
+    if(screenGeo) $("remoteRes").textContent = screenGeo.width+"×"+screenGeo.height;
+    captureKeys = true; syncKeysBtn();
+    // the canvas was display:none until now, so it had no size — measure it now
+    fitCanvas();
+    requestAnimationFrame(fitCanvas);
+    $("screen").focus();
+    startMeter();
+  }
+
+  function teardown(){
+    ready=false;
+    try{ ws && ws.close(); }catch(e){}
+    ws=null; aesKey=null; lastBitmap=null; captureKeys=false;
+    stopMeter();
+  }
+
+  // ---- rendering ------------------------------------------------------------
+  const cv = $("screen"), ctx = cv.getContext("2d",{alpha:false});
+  let lastBitmap=null, drawRect={x:0,y:0,w:0,h:0}, dpr=Math.max(1,window.devicePixelRatio||1);
+  let frames=0, bytes=0;
+
+  function fitCanvas(){
+    const r = cv.getBoundingClientRect();
+    dpr = Math.max(1, window.devicePixelRatio||1);
+    cv.width = Math.round(r.width*dpr); cv.height = Math.round(r.height*dpr);
+    redraw();
+  }
+  async function drawFrame(bodyBytes){
+    frames++; bytes += bodyBytes.length;
+    try{
+      const bmp = await createImageBitmap(new Blob([bodyBytes],{type:"image/jpeg"}));
+      if(lastBitmap && lastBitmap.close) lastBitmap.close();
+      lastBitmap = bmp; redraw();
+    }catch(e){}
+  }
+  function redraw(){
+    ctx.fillStyle="#070d15";
+    ctx.fillRect(0,0,cv.width,cv.height);
+    if(!lastBitmap) return;
+    const iw=lastBitmap.width, ih=lastBitmap.height;
+    const scale = Math.min(cv.width/iw, cv.height/ih);
+    const w=iw*scale, h=ih*scale, x=(cv.width-w)/2, y=(cv.height-h)/2;
+    drawRect = {x,y,w,h};
+    ctx.imageSmoothingQuality="medium";
+    ctx.drawImage(lastBitmap, x,y,w,h);
+  }
+
+  // ---- telemetry ------------------------------------------------------------
+  let meter=null;
+  function startMeter(){
+    frames=0; bytes=0;
+    meter = setInterval(()=>{
+      $("roFps").textContent = frames+" fps";
+      $("roKbps").textContent = (bytes/1024).toFixed(0)+" KB/s";
+      frames=0; bytes=0;
+    }, 1000);
+  }
+  function stopMeter(){ if(meter){ clearInterval(meter); meter=null; } $("roFps").textContent="0 fps"; $("roKbps").textContent="0 KB/s"; }
+
+  // ---- input: mouse ---------------------------------------------------------
+  function norm(e){
+    const r = cv.getBoundingClientRect();
+    const px = (e.clientX - r.left)*dpr, py=(e.clientY - r.top)*dpr;
+    const nx = (px - drawRect.x)/drawRect.w, ny=(py - drawRect.y)/drawRect.h;
+    return {nx, ny, inside: nx>=0&&nx<=1&&ny>=0&&ny<=1};
+  }
+  let moveQueued=null;
+  function flushMove(){
+    if(moveQueued && ready && !viewOnly){ send({t:"move", x:moveQueued.nx, y:moveQueued.ny}); }
+    moveQueued=null;
+  }
+  cv.addEventListener("mousemove", e=>{
+    if(!ready) return;
+    const n=norm(e); if(!n.inside) return;
+    moveQueued=n; // coalesce to animation frame
+    if(!flushMove._q){ flushMove._q=true; requestAnimationFrame(()=>{flushMove._q=false; flushMove();}); }
+  });
+  cv.addEventListener("mousedown", e=>{
+    if(!ready||viewOnly) return; const n=norm(e); if(!n.inside) return;
+    cv.focus(); send({t:"down", x:n.nx, y:n.ny, b:e.button}); e.preventDefault();
+  });
+  window.addEventListener("mouseup", e=>{
+    if(!ready||viewOnly) return; const n=norm(e);
+    send({t:"up", x:Math.min(1,Math.max(0,n.nx)), y:Math.min(1,Math.max(0,n.ny)), b:e.button});
+  });
+  cv.addEventListener("contextmenu", e=>e.preventDefault());
+  cv.addEventListener("wheel", e=>{
+    if(!ready||viewOnly) return; e.preventDefault();
+    const dy = e.deltaY>0? -1 : (e.deltaY<0? 1:0);
+    const dx = e.deltaX>0? 1 : (e.deltaX<0? -1:0);
+    if(dx||dy) send({t:"scroll", dx, dy});
+  }, {passive:false});
+
+  // ---- input: keyboard ------------------------------------------------------
+  let captureKeys=false;
+  const MOD = {"Control":1,"Shift":1,"Alt":1,"Meta":1,"OS":1};
+  function isMod(k){ return MOD[k]===1; }
+  function keyName(e){ return e.key; }
+
+  window.addEventListener("keydown", e=>{
+    if(!ready||viewOnly||!captureKeys) return;
+    // let the keyboard-toggle shortcut and browser fullscreen F11 pass if not capturing
+    const k=e.key;
+    const combo = e.ctrlKey||e.altKey||e.metaKey;
+    if(k==="Escape" && e.shiftKey){ /* allow Shift+Esc to release capture */ }
+    e.preventDefault();
+    if(k.length===1 && !combo){
+      send({t:"text", ch:k});
+    }else{
+      send({t:"key", action:"down", name:keyName(e)});
+    }
+  }, true);
+
+  window.addEventListener("keyup", e=>{
+    if(!ready||viewOnly||!captureKeys) return;
+    const k=e.key, combo=e.ctrlKey||e.altKey||e.metaKey||isMod(k);
+    e.preventDefault();
+    if(k.length===1 && !combo){ return; } // was sent as text
+    send({t:"key", action:"up", name:keyName(e)});
+  }, true);
+
+  async function send(obj){
+    if(!ws || ws.readyState!==1 || !aesKey) return;
+    try{ ws.send(await sealJSON(obj)); }catch(e){}
+  }
+
+  // ---- toolbar --------------------------------------------------------------
+  function syncKeysBtn(){ $("btnKeys").classList.toggle("on", captureKeys);
+    $("btnKeys").title = captureKeys? "Keyboard is captured — click to release" : "Click to capture keyboard"; }
+  $("btnKeys").addEventListener("click", ()=>{ captureKeys=!captureKeys; syncKeysBtn(); if(captureKeys) cv.focus(); });
+  $("btnStop").addEventListener("click", ()=>{ teardown(); setState("off","Not connected"); $("msg").textContent=""; });
+  $("btnFull").addEventListener("click", ()=>{
+    if(!document.fullscreenElement){ document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen(); }
+    else{ document.exitFullscreen&&document.exitFullscreen(); }
+  });
+  $("btnCad").addEventListener("click", async ()=>{
+    for(const step of [["down","Control"],["down","Alt"],["down","Delete"],["up","Delete"],["up","Alt"],["up","Control"]])
+      await send({t:"key", action:step[0], name:step[1]});
+  });
+
+  // ---- form -----------------------------------------------------------------
+  const PREF="pocketdesk.conn";
+  try{ const saved=JSON.parse(localStorage.getItem(PREF)||"{}");
+    if(saved.host)$("host").value=saved.host; if(saved.port)$("port").value=saved.port;
+  }catch(e){}
+
+  $("form").addEventListener("submit", e=>{
+    e.preventDefault();
+    const host=$("host").value.trim(), port=$("port").value.trim(), code=$("code").value.trim();
+    if(!host||!port||!code) return;
+    try{ localStorage.setItem(PREF, JSON.stringify({host,port})); }catch(e){}
+    connect(host, port, code);
+  });
+
+  window.addEventListener("resize", fitCanvas);
+  document.addEventListener("fullscreenchange", ()=>setTimeout(fitCanvas,60));
+  fitCanvas();
+})();
+</script>
+</body>
+</html>
